@@ -248,19 +248,19 @@ function inicioDirector(I) {
   const conFanny = fan.lista.reduce((a, x) => a + x.importe, 0);
   const conFannyEf = fan.lista.filter(x => x.forma === 'Efectivo').reduce((a, x) => a + x.importe, 0);
   const hit = I.hitosPorAutorizar || [];
-  const tile = (cls, n, l, r) => `<div class="tile ${cls} ${n ? '' : 'zero'}" data-go="${r}"><div class="n">${n}</div><div class="l">${l}</div></div>`;
+  const tile = (cls, n, l, r, f) => `<div class="tile ${cls} ${n ? '' : 'zero'}" data-go="${r}"${f ? ` data-f="${f}"` : ''}><div class="n">${n}</div><div class="l">${l}</div></div>`;
   const sd = fan.saldos;
   const ofi = sd ? sd.oficina : fan.caja;
   let h = `<div class="hello">${saludo()}, ${esc(S.yo.nombre)}</div>
   <p class="sub">${env.length || hit.length || (I.gastos || []).some(g => g.porAprobar) ? 'Tienes cosas por autorizar.' : 'Todo al corriente.'}</p>
   <div class="tiles mini">
     ${sd ? `<div class="tile ok big" data-go="fanny"><div class="n">${mxn0(sd.total)}</div><div class="l">💰 Total disponible (efectivo + banco)</div></div>` : ''}
-    ${sd ? tile('bl', mxn0(sd.banco), '🏦 Banco fiscal', 'fanny') : ''}
-    ${ofi != null ? tile('ok', mxn0(ofi), `💼 Caja oficina<br>después ${mxn0(ofi - conFannyEf)}`, 'fanny') : ''}
-    ${sd ? tile('ok', mxn0(sd.resguardo), '🏠 Resguardo', 'fanny') : ''}
-    ${tile('ok', mxn0(fan.efectivo), 'Llevar hoy', 'fanny')}
+    ${sd ? tile('bl', mxn0(sd.banco), '🏦 Banco fiscal', 'fanny', 'Facturado') : ''}
+    ${ofi != null ? tile('ok', mxn0(ofi), `💼 Caja oficina<br>después ${mxn0(ofi - conFannyEf)}`, 'fanny', 'Efectivo') : ''}
+    ${sd ? tile('ok', mxn0(sd.resguardo), '🏠 Resguardo', 'fanny', 'Efectivo') : ''}
+    ${tile('ok', mxn0(fan.efectivo), 'Llevar hoy', 'fanny', 'Efectivo')}
     ${tile('bl', mxn0(conFanny), `Con Fanny sin pagar (${fan.lista.length})`, 'fanny')}
-    ${tile('bl', mxn0(fan.fiscal || 0), 'Fiscal a cubrir', 'fanny')}
+    ${tile('bl', mxn0(fan.fiscal || 0), 'Fiscal a cubrir', 'fanny', 'Facturado')}
     ${fan.prestamos != null ? tile('bl', mxn0(fan.prestamos), '🤝 Préstamos socio', 'fanny') : ''}
     ${tile('or', (I.gastos || []).length, `Gastos por revisar${(I.gastos || []).some(g => g.porAprobar) ? ' ⚠️' : ''}`, 'gastos')}
     <div class="tile bl" data-go="gasto"><div class="n">＋</div><div class="l">Registrar gasto</div></div>
@@ -706,9 +706,10 @@ function pagarHito(x, p) {
 }
 
 // --- pagos (Fanny) ---
-VISTAS.fanny = async () => {
+VISTAS.fanny = async (p = {}) => {
   if (S.yo.rol === 'tesoreria') return VISTAS.inicio();
   marco('Pagos', 'Con Fanny', `<div class="empty"><div class="spin" style="margin:30px auto"></div></div>`);
+  S.cache.fanF = p.f || '';
   vistaFanny(await api('pendientes'));
 };
 function vistaFanny(F) {
@@ -725,13 +726,17 @@ function vistaFanny(F) {
     </div>
     <button class="btn pri full" id="ng" style="margin-bottom:6px">＋ Registrar gasto</button>
     <h2>Por pagar</h2>`;
-  h += F.lista.length ? F.lista.map(x => `<div class="card">
+  const fF = S.cache.fanF || '';
+  const grp = [['', 'Todos', F.lista], ['Efectivo', '💵 Efectivo', F.lista.filter(x => x.forma === 'Efectivo')], ['Facturado', '🏦 Banco', F.lista.filter(x => x.forma !== 'Efectivo')]];
+  h += `<div class="filter" id="pf">${grp.map(([k, l, xs]) => `<button data-k="${k}" class="${fF === k ? 'on' : ''}">${l} · ${xs.length} · ${mxn0(xs.reduce((a, x) => a + x.importe, 0))}</button>`).join('')}</div>`;
+  const LV = grp.find(g => g[0] === fF)[2];
+  h += LV.length ? LV.map(x => `<div class="card">
       <div class="row"><div class="grow"><div class="ttl">${esc(x.persona)}</div>
       <div class="mut">${esc(x.concepto)}</div><div class="mut" style="font-size:12px">${esc(x.obra)} · ${esc(x.fecha)} · ${esc(x.folio)}</div></div>
       <div style="text-align:right"><div class="amt">${mxn(x.importe)}</div><span class="chip ${x.forma === 'Efectivo' ? 'ok' : 'bl'}">${esc(x.forma || '—')}</span></div></div>
       ${x.porAprobar ? `<div style="margin-top:10px"><span class="chip wa">⏳ Espera aprobación de Fernando</span></div>`
         : `<button class="btn ${esF ? 'pri' : 'sec'} full" style="margin-top:10px" data-p="${x.fila}">✓ Ya lo pagué</button>`}
-    </div>`).join('') : `<div class="empty"><div class="e">🎉</div>No hay pagos pendientes</div>`;
+    </div>`).join('') : `<div class="empty"><div class="e">🎉</div>No hay pagos pendientes${fF ? (fF === 'Efectivo' ? ' en efectivo' : ' por banco') : ''}</div>`;
   h += `<h2>Ya capturados</h2>
     <div class="filter" id="mf">${[[1, 'Hoy'], [7, '7 días'], [30, '30 días']].map(([d, l]) => `<button data-d="${d}" class="${(S.cache.movDias || 7) === d ? 'on' : ''}">${l}</button>`).join('')}</div>
     <input class="search" id="mq" placeholder="Buscar persona, concepto o proyecto…">
@@ -742,6 +747,7 @@ function vistaFanny(F) {
   cargarMovs();
   document.querySelectorAll('#mf button').forEach(b => b.onclick = () => { S.cache.movDias = Number(b.dataset.d); document.querySelectorAll('#mf button').forEach(x => x.classList.toggle('on', x === b)); cargarMovs(); });
   document.getElementById('mq').oninput = () => pintarMovs();
+  document.querySelectorAll('#pf button').forEach(b => b.onclick = () => { S.cache.fanF = b.dataset.k; vistaFanny(F); });
   document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => marcarPagado(F.lista.find(y => y.fila === Number(b.dataset.p))));
 }
 
@@ -970,6 +976,7 @@ function enlazar() {
     const p = {};
     if (el.dataset.tab) p.tab = el.dataset.tab;
     if (el.dataset.obra) p.obra = el.dataset.obra;
+    if (el.dataset.f) p.f = el.dataset.f;
     ir(el.dataset.go, p);
   });
 }
