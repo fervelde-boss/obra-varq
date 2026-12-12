@@ -246,6 +246,7 @@ function inicioDirector(I) {
   const env = I.hojas.filter(h => h.enviado);
   const fan = I.fanny || { lista: [], efectivo: 0 };
   const conFanny = fan.lista.reduce((a, x) => a + x.importe, 0);
+  const conFannyEf = fan.lista.filter(x => x.forma === 'Efectivo').reduce((a, x) => a + x.importe, 0);
   const hit = I.hitosPorAutorizar || [];
   const tile = (cls, n, l, r) => `<div class="tile ${cls} ${n ? '' : 'zero'}" data-go="${r}"><div class="n">${n}</div><div class="l">${l}</div></div>`;
   const sd = fan.saldos;
@@ -255,7 +256,7 @@ function inicioDirector(I) {
   <div class="tiles mini">
     ${sd ? `<div class="tile ok big" data-go="fanny"><div class="n">${mxn0(sd.total)}</div><div class="l">💰 Total disponible (efectivo + banco)</div></div>` : ''}
     ${sd ? tile('bl', mxn0(sd.banco), '🏦 Banco fiscal', 'fanny') : ''}
-    ${ofi != null ? tile('ok', mxn0(ofi), `💼 Caja oficina<br>después ${mxn0(ofi - conFanny)}`, 'fanny') : ''}
+    ${ofi != null ? tile('ok', mxn0(ofi), `💼 Caja oficina<br>después ${mxn0(ofi - conFannyEf)}`, 'fanny') : ''}
     ${sd ? tile('ok', mxn0(sd.resguardo), '🏠 Resguardo', 'fanny') : ''}
     ${tile('ok', mxn0(fan.efectivo), 'Llevar hoy', 'fanny')}
     ${tile('bl', mxn0(conFanny), `Con Fanny sin pagar (${fan.lista.length})`, 'fanny')}
@@ -713,12 +714,13 @@ VISTAS.fanny = async () => {
 function vistaFanny(F) {
   const esF = S.yo.rol === 'tesoreria';
   const tot = F.lista.reduce((a, x) => a + x.importe, 0);
+  const totEf = F.lista.filter(x => x.forma === 'Efectivo').reduce((a, x) => a + x.importe, 0);
   let h = `${esF ? `<div class="hello">${saludo()}, ${esc(S.yo.nombre)}</div>` : ''}
     <div class="card" style="background:var(--navy);color:#fff">
       <div style="opacity:.75;font-size:13px">💵 Efectivo a llevar hoy</div>
       <div class="big">${mxn(F.efectivo)}</div>
       <div style="opacity:.75;font-size:13px;margin-top:8px">🏦 Cuenta fiscal a cubrir hoy: <b style="opacity:1">${mxn(F.fiscal || 0)}</b></div>
-      ${F.caja != null ? `<div style="opacity:.75;font-size:13px;margin-top:4px">💼 En caja: <b style="opacity:1">${mxn(F.caja)}</b> · después de pagar ${mxn(F.caja - tot)}</div>` : ''}
+      ${F.caja != null ? `<div style="opacity:.75;font-size:13px;margin-top:4px">💼 En caja: <b style="opacity:1">${mxn(F.caja)}</b> · después de pagar en efectivo ${mxn(F.caja - totEf)}</div>` : ''}
       <div style="opacity:.75;font-size:13px;margin-top:4px">${F.lista.length} pago${F.lista.length === 1 ? '' : 's'} pendiente${F.lista.length === 1 ? '' : 's'} · ${mxn0(tot)}</div>
     </div>
     <button class="btn pri full" id="ng" style="margin-bottom:6px">＋ Registrar gasto</button>
