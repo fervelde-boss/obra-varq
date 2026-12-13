@@ -36,8 +36,11 @@ function payload(t) {
 function tokenVivo(t) { const p = t && payload(t); return p && p.exp * 1000 > Date.now() + 60000; }
 function guardarToken(t) { S.token = t; try { localStorage.setItem('obra_tk', t); } catch {} }
 function leerToken() { try { return localStorage.getItem('obra_tk'); } catch { return null; } }
+// copia local de "yo" e "inicio" para abrir al instante; luego se actualiza en línea
+function guardarJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+function leerJSON(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } }
 function salir() {
-  try { localStorage.removeItem('obra_tk'); } catch {}
+  try { ['obra_tk', 'obra_yo', 'obra_ini'].forEach(k => localStorage.removeItem(k)); } catch {}
   S.token = null; S.yo = null;
   if (window.google?.accounts?.id) google.accounts.id.disableAutoSelect();
   pantallaLogin();
@@ -229,17 +232,27 @@ async function pintar() {
     finally { ocupado = false; ind.classList.remove('vis', 'listo', 'gira'); ind.style.transform = ''; }
   });
 })();
-async function refrescarInicio() { S.inicio = await api('inicio'); return S.inicio; }
+async function refrescarInicio() {
+  S.inicio = await api('inicio'); S.inicioT = Date.now();
+  if (!S.real) guardarJSON('obra_ini', { email: S.yo.email, rol: S.yo.rol, data: S.inicio });
+  return S.inicio;
+}
 
 // ---------- vistas ----------
 const VISTAS = {};
 
-VISTAS.inicio = async () => {
-  if (!S.inicio) marco('Obra VA', '', `<div class="empty"><div class="spin" style="margin:30px auto"></div></div>`);
-  const I = await refrescarInicio();
+function pintarInicio(I) {
   if (S.yo.rol === 'tesoreria') return vistaFanny(I.fanny);
   if (S.yo.rol === 'residente') return inicioResidente(I);
   return inicioDirector(I);
+}
+VISTAS.inicio = async () => {
+  // con datos recientes se pinta de inmediato y se actualiza por detrás
+  if (S.inicio) pintarInicio(S.inicio);
+  else marco('Obra VA', '', `<div class="empty"><div class="spin" style="margin:30px auto"></div></div>`);
+  if (S.inicio && S.inicioT && Date.now() - S.inicioT < 20000) return;
+  const I = await refrescarInicio();
+  if (S.ruta === 'inicio' && $modal.hidden) pintarInicio(I);
 };
 
 function inicioDirector(I) {
@@ -984,10 +997,30 @@ function enlazar() {
 // ---------- arranque ----------
 async function arrancar() {
   try {
-    $app.innerHTML = `<div class="splash"><img src="img/logo-horizontal.png" alt=""><div class="spin"></div></div>`;
-    S.yo = await api('yo');
     const st = history.state;
     if (st && st.ruta) { S.ruta = st.ruta; S.params = st.params || {}; } else history.replaceState({ ruta: 'inicio', params: {} }, '');
+    const em = (payload(S.token) || {}).email;
+    const cy = leerJSON('obra_yo'), ci = leerJSON('obra_ini');
+    if (cy && em && cy.email === em) {
+      // abre al instante con la última copia; "yo" e "inicio" se confirman en línea por detrás
+      S.yo = cy;
+      if (ci && ci.email === em && ci.rol === cy.rol) S.inicio = ci.data;
+      pintar();
+      api('yo').then(y => {
+        guardarJSON('obra_yo', y);
+        if (S.real) return;
+        const cambio = y.rol !== S.yo.rol;
+        S.yo = y;
+        if (cambio) { S.inicio = null; ir('inicio', {}, true); }
+      }).catch(() => {});
+      return;
+    }
+    $app.innerHTML = `<div class="splash"><img src="img/logo-horizontal.png" alt=""><div class="spin"></div></div>`;
+    // "yo" e "inicio" se piden al mismo tiempo para no esperar dos veces
+    const pIni = S.ruta === 'inicio' ? api('inicio').catch(() => null) : null;
+    S.yo = await api('yo');
+    guardarJSON('obra_yo', S.yo);
+    if (pIni) { const I = await pIni; if (I) { S.inicio = I; S.inicioT = Date.now(); guardarJSON('obra_ini', { email: S.yo.email, rol: S.yo.rol, data: I }); } }
     pintar();
   } catch (e) {
     if (!/Sesión vencida/.test(e.message)) pantallaLogin(e.message);

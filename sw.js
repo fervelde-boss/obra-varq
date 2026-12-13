@@ -2,7 +2,7 @@
 // Los datos siempre se piden en línea (hay buena señal en obra).
 // v12: nunca deja la pantalla en negro; si la red falla, abre la copia guardada
 // o muestra un aviso con botón para reintentar.
-const CACHE = 'obra-va-v21';
+const CACHE = 'obra-va-v22';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './img/logo-horizontal.png', './img/icon-192.png', './app.js', './app.css', './config.js'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => {}).then(() => self.skipWaiting()));
@@ -21,12 +21,15 @@ self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
   const esPagina = e.request.mode === 'navigate';
-  e.respondWith(
-    conTiempo(fetch(e.request), esPagina ? 6000 : 10000).then(r => {
-      if (r && r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
-      return r;
-    }).catch(() => caches.match(e.request, { ignoreSearch: true })
-      .then(m => m || (esPagina ? caches.match('./index.html') : undefined))
-      .then(m => m || (esPagina ? new Response(AVISO, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }) : Response.error())))
-  );
+  // v22: abre con la copia guardada al instante y la actualiza por detrás (la siguiente vez ya sale la nueva).
+  // Solo si no hay copia espera a la red.
+  const red = conTiempo(fetch(e.request), esPagina ? 8000 : 15000).then(r => {
+    if (r && r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
+    return r;
+  });
+  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(c => {
+    if (c) { e.waitUntil(red.catch(() => {})); return c; }
+    return red.catch(() => (esPagina ? caches.match('./index.html') : Promise.resolve())
+      .then(m => m || (esPagina ? new Response(AVISO, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }) : Response.error())));
+  }));
 });
